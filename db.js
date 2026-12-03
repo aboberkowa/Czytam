@@ -55,6 +55,23 @@ export const saveAppearance = appearance => transact(['settings'], 'readwrite',
 
 export const saveBook = book => transact(['books'], 'readwrite',
   books => books.put({ ...book, key: bookKey(book) }));
+export async function insertBooks(books) {
+  const counts = { added: 0, duplicates: 0 };
+  await transact(['books'], 'readwrite', store => {
+    for (const book of books) {
+      const request = store.add({ ...book, key: bookKey(book) });
+      request.onsuccess = () => { counts.added++; };
+      request.onerror = event => {
+        if (request.error?.name === 'ConstraintError') {
+          event.preventDefault();
+          counts.duplicates++;
+        }
+      };
+    }
+  });
+  return counts;
+}
+
 export const removeBook = id => transact(['books'], 'readwrite', books => books.delete(id));
 export const saveSeries = (key, total) => transact(['series'], 'readwrite',
   series => total === null ? series.delete(key) : series.put({ key, total }));

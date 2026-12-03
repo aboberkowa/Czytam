@@ -331,3 +331,13 @@ input[type=range] { accent-color: var(--mauve); padding: 0; }
   .book-actions { grid-column: 2; }
   .layout-grid .book-actions { grid-column: 1; }
 }
+
+.catalog-mode { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; }
+.catalog-mode select { width: auto; max-width: 65%; }
+.catalog-diagnostics summary { font-weight: 650; color: var(--wine); }
+.catalog-diagnostics ul { margin-block: 9px; padding-left: 20px; }
+.catalog-diagnostics li + li { margin-top: 6px; }
+#bulk-form { display: grid; gap: 10px; }
+#bulk-preview:empty { display: none; }
+
+.catalog-author { flex: 1 0 100%; }

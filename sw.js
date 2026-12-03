@@ -1,8 +1,8 @@
-const APP_CACHE = 'czytam-app-v2';
+const APP_CACHE = 'czytam-app-v3';
 const COVER_CACHE = 'czytam-covers-v1';
 const ROOT = new URL('./', self.location.href);
 const FILES = [
-  './index.html', './images/header.webp', './styles.css', './app.js', './db.js', './books-api.js', './manifest.webmanifest',
+  './index.html', './images/header.webp', './styles.css', './app.js', './db.js', './books-api.js', './catalog-config.js', './bulk-import.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ].map(path => new URL(path, ROOT).href);
 

@@ -1,5 +1,6 @@
-import { statuses, normalize, load, saveBook, removeBook, saveSeries, replaceLibrary, validateBook, validateBackup, loadAppearance, saveAppearance } from './db.js';
-import { searchBooks, fetchDescription } from './books-api.js';
+import { statuses, normalize, load, saveBook, removeBook, saveSeries, replaceLibrary, validateBook, validateBackup, loadAppearance, saveAppearance, insertBooks, bookKey } from './db.js';
+import { catalogSources, catalogStreams, searchPage, fetchDescription } from './books-api.js';
+import { parseBookList } from './bulk-import.js';
 
 const paths = {
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
@@ -31,13 +32,15 @@ const bookForm = document.querySelector('#book-form');
 const formError = document.querySelector('#form-error');
 const notice = document.querySelector('#notice');
 const routes = ['biblioteka', 'szukaj', 'serie', 'statystyki', 'ustawienia'];
-const state = { books: [], series: new Map(), filter: '', query: '', layout: 'list', sort: 'title', results: [], catalogQuery: '', catalogMessage: '' };
+const state = { books: [], series: new Map(), filter: '', query: '', layout: 'list', sort: 'title', results: [], catalogQuery: '', catalogMode: 'auto', catalogAuthor: '', catalogMessage: '', streams: [] };
 let editingId;
 let detailId;
 let appearance;
 let photoUrl;
 let noticeTimer;
 let catalogRequest;
+let bulkPreview;
+let bulkRun = 0;
 let descriptionRequest;
 let pending = false;
 let ready = false;
@@ -209,20 +212,120 @@ dashboard.addEventListener('click', event => {
 });
 
 function catalog() {
-  return heading('Szukaj książek', 'Pobierz dostępne dane z Open Library.', addButton('Dodaj ręcznie')) +
+  const modes = { auto: 'Automatycznie', title: 'Tytuł', author: 'Autor lub nazwisko', isbn: 'ISBN' };
+  return heading('Szukaj książek', 'Przeszukaj Bibliotekę Narodową, połączone katalogi BN i Open Library.', addButton('Dodaj ręcznie')) +
     '<form class="search-form stack" id="catalog-form"><div class="searchbox">' + icon('search') +
-    '<input name="query" type="search" required maxlength="250" aria-label="Szukaj w Open Library" placeholder="Tytuł, autor lub ISBN" value="' +
-    escape(state.catalogQuery) + '"></div><button class="primary">Szukaj</button></form><div class="stack" id="catalog-results"></div>';
+    '<input name="query" type="search" required maxlength="250" aria-label="Szukaj w katalogach" placeholder="Tytuł, autor lub ISBN" value="' +
+    escape(state.catalogQuery) + '"></div><button class="primary">Szukaj</button>' +
+    '<label class="catalog-mode">Szukaj według <select name="mode">' + Object.entries(modes).map(([key, label]) =>
+      '<option value="' + key + '"' + (state.catalogMode === key ? ' selected' : '') + '>' + label + '</option>').join('') +
+    '</select></label><label class="catalog-author"' + (state.catalogMode === 'title' ? '' : ' hidden') +
+    '>Autor (opcjonalnie)<input name="catalogAuthor" maxlength="250" value="' + escape(state.catalogAuthor) +
+    '"></label></form><div class="stack" id="catalog-results"></div>';
+}
+
+function catalogDiagnostics() {
+  if (!state.streams.length) return '';
+  const rows = Object.entries(catalogSources).map(([source, label]) => {
+    const streams = state.streams.filter(stream => stream.source === source);
+    const received = streams.reduce((sum, stream) => sum + stream.records, 0);
+    const books = new Set(streams.flatMap(stream => stream.books.map(book => book.key))).size;
+    const total = streams.length === 1 ? streams[0].total : null;
+    const errors = [...new Set(streams.map(stream => stream.error).filter(Boolean))];
+    return '<li><strong>' + label + '</strong> · książki: ' + books + ' · rekordy API: ' + received +
+      (total == null ? '' : ' · zgłoszona suma: ' + total) +
+      (errors.length ? '<br><span class="form-error">' + escape(errors.join(' · ')) + '</span>' : '') + '</li>';
+  });
+  return '<details class="panel catalog-diagnostics"' + (state.diagnosticsOpen ? ' open' : '') +
+    '><summary>Diagnostyka źródeł</summary><ul>' + rows.join('') +
+    '</ul><p class="muted">Liczba rekordów obejmuje wszystkie odebrane strony i zapytania. Liczba książek usuwa powtórzenia w obrębie źródła.</p></details>';
 }
 
 function renderCatalogResults() {
   const results = document.querySelector('#catalog-results');
   if (!results) return;
+  const previous = results.querySelector('.catalog-diagnostics');
+  if (previous) state.diagnosticsOpen = previous.open || state.streams.some(stream => stream.error);
+  const retry = state.streams.some(stream => stream.error);
+  const more = state.streams.some(stream => !stream.error && stream.cursor !== null);
+  const actions = (more ? '<button data-next-page' + (state.catalogLoading ? ' disabled' : '') + '>Pokaż więcej wyników</button>' : '') +
+    (retry ? '<button data-retry-catalog' + (state.catalogLoading ? ' disabled' : '') + '>Ponów niedostępne źródła</button>' : '');
   results.innerHTML = (state.catalogMessage ? '<p class="panel" role="status">' + escape(state.catalogMessage) + '</p>' : '') +
-    state.results.map((book, index) => '<article class="book">' + cover(book) + '<div class="book-info"><h3>' +
-      escape(book.title || 'Tytuł nieznany') + '</h3><p class="muted">' +
-      escape([book.author || 'Autor nieznany', book.year].filter(Boolean).join(' · ')) +
-      '</p></div><div class="book-actions"><button data-result="' + index + '">Dodaj</button></div></article>').join('');
+    catalogDiagnostics() + state.results.map((book, index) => {
+      const subtitle = [book.author || 'Autor nieznany', book.year, book.summary].filter(Boolean).join(' · ');
+      const sources = [...book.sources].map(source => catalogSources[source]).join(' · ');
+      return '<article class="book">' + cover(book) + '<div class="book-info"><h3>' + escape(book.title) +
+        '</h3><p class="muted">' + escape(subtitle) + '</p><small>' + escape(sources) +
+        '</small></div><div class="book-actions"><button data-result="' + index + '" aria-label="Dodaj: ' +
+        escape(book.title) + '">Dodaj</button></div></article>';
+    }).join('') + (actions ? '<div class="actions">' + actions + '</div>' : '');
+}
+
+function combineCatalogResults() {
+  const unique = new Map();
+  const length = Math.max(0, ...state.streams.map(stream => stream.books.length));
+  for (let index = 0; index < length; index++) {
+    for (const stream of state.streams) {
+      const book = stream.books[index];
+      if (!book) continue;
+      const existing = unique.get(book.key);
+      if (!existing) unique.set(book.key, { ...book, sources: new Set([stream.source]) });
+      else {
+        existing.sources.add(stream.source);
+        for (const key of ['author', 'year', 'description', 'series', 'volume', 'cover']) {
+          if (!existing[key] && book[key]) existing[key] = book[key];
+        }
+      }
+    }
+  }
+  state.results = [...unique.values()];
+  if (state.catalogMode === 'title' || state.catalogMode === 'auto') {
+    const query = normalize(state.catalogQuery);
+    const rank = book => {
+      const title = normalize(book.title);
+      return title === query ? 0 : title.startsWith(query + ' ') ? 1 : title.includes(query) ? 2 : 3;
+    };
+    state.results.sort((a, b) => rank(a) - rank(b));
+  }
+}
+
+async function loadCatalogPage(retry = false) {
+  catalogRequest?.abort();
+  const request = new AbortController();
+  catalogRequest = request;
+  state.catalogLoading = true;
+  state.catalogMessage = state.results.length ? 'Pobieram wyniki…' : 'Szukam w katalogach…';
+  renderCatalogResults();
+  const upcoming = state.streams.filter(stream => stream.cursor !== null && Boolean(stream.error) === retry);
+  await Promise.all(upcoming.map(async stream => {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    request.signal.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, 13000);
+    try {
+      const page = await searchPage(stream, controller.signal);
+      if (request.signal.aborted) return;
+      stream.records += page.records;
+      stream.books.push(...page.books);
+      stream.cursor = page.next;
+      stream.total = page.total;
+      stream.error = '';
+    } catch (error) {
+      if (!request.signal.aborted) stream.error = controller.signal.aborted ? 'Przekroczono czas odpowiedzi.' : error.message;
+    } finally {
+      clearTimeout(timer);
+      request.signal.removeEventListener('abort', cancel);
+    }
+  }));
+  if (request.signal.aborted) return;
+  combineCatalogResults();
+  state.catalogLoading = false;
+  const failed = state.streams.some(stream => stream.error);
+  state.diagnosticsOpen ||= failed;
+  state.catalogMessage = state.results.length ? 'Wyniki: ' + state.results.length + (failed ? ' · część źródeł niedostępna' : '') :
+    failed ? 'Brak wyników z dostępnych źródeł. Sprawdź diagnostykę lub dodaj książkę ręcznie.' :
+      'Brak książek na pobranych stronach. Możesz zmienić zapytanie lub sprawdzić kolejną stronę, jeśli jest dostępna.';
+  renderCatalogResults();
 }
 
 function seriesGroups() {
@@ -329,7 +432,69 @@ function settings() {
     '<button type="button" data-reset-appearance>Przywróć domyślny wygląd</button></div></form></section>' +
     '<section class="panel stack"><h2>Kopie zapasowe</h2><p class="muted">Plik JSON zawiera książki i ustawienia serii. Import zastępuje obecną bibliotekę po potwierdzeniu.</p>' +
     '<div class="actions"><button data-export="json">Eksportuj JSON</button><button data-import>Importuj JSON</button>' +
-    '<button data-export="csv">Eksportuj CSV</button><input id="import-file" type="file" accept=".json,application/json" hidden></div></section>';
+    '<button data-export="csv">Eksportuj CSV</button><input id="import-file" type="file" accept=".json,application/json" hidden></div></section>' +
+    '<section class="panel stack"><h2>Dodaj wiele książek</h2><form id="bulk-form">' +
+    '<label>Plik CSV lub TXT<input name="bulkFile" type="file" accept=".csv,.txt,text/csv,text/plain"></label>' +
+    '<label>Lub wklej listę<textarea name="bulkText" rows="4" placeholder="Tytuł — Autor"></textarea></label>' +
+    '<p class="muted">Wpisz jedną książkę w wierszu lub użyj CSV z kolumnami Tytuł i Autor. Nowe pozycje trafią do kategorii „Do przeczytania”.</p>' +
+    '<div class="actions"><button type="submit">Sprawdź listę</button></div></form>' +
+    '<div id="bulk-preview" aria-live="polite"></div></section>';
+}
+
+function showBulkPreview(message = '') {
+  const view = document.querySelector('#bulk-preview');
+  if (!view) return;
+  view.innerHTML = message ? '<p class="form-error">' + escape(message) + '</p>' : '';
+  if (!bulkPreview || message) return;
+  const { books, duplicates, invalid } = bulkPreview;
+  view.innerHTML = '<p>Do dodania: <strong>' + books.length + '</strong> · duplikaty: ' + duplicates +
+    ' · nieprawidłowe wiersze: ' + invalid.length + '</p>' +
+    (invalid.length ? '<p class="muted">Sprawdź wiersze: ' + invalid.slice(0, 15).join(', ') +
+      (invalid.length > 15 ? '…' : '') + '</p>' : '') +
+    (books.length ? '<ul>' + books.slice(0, 5).map(book => '<li>' + escape(book.title + ' — ' + book.author) +
+      '</li>').join('') + (books.length > 5 ? '<li>…</li>' : '') +
+      '</ul><button class="primary" data-commit-bulk>Dodaj te książki</button>' : '');
+}
+
+async function previewBulk(form) {
+  const { bulkFile, bulkText } = Object.fromEntries(new FormData(form));
+  bulkPreview = null;
+  const run = ++bulkRun;
+  showBulkPreview();
+  try {
+    if (bulkFile.size && bulkText.trim()) throw new Error('Wybierz plik albo wklej listę. Usuń drugie źródło.');
+    if (bulkFile.size > 2000000) throw new Error('Plik jest zbyt duży (maks. 2 MB).');
+    let text = bulkText;
+    if (bulkFile.size) {
+      try { text = await bulkFile.text(); } catch { throw new Error('Nie udało się odczytać pliku. Zapisz go na urządzeniu lub wklej jego treść.'); }
+    }
+    const { books, invalid } = parseBookList(text);
+    const existing = new Set(state.books.map(bookKey));
+    const unique = books.filter(book => {
+      const key = bookKey(book);
+      if (existing.has(key)) return false;
+      existing.add(key);
+      return true;
+    });
+    if (!form.isConnected || run !== bulkRun) return;
+    bulkPreview = { books: unique, duplicates: books.length - unique.length, invalid };
+    showBulkPreview();
+  } catch (error) {
+    if (form.isConnected && run === bulkRun) showBulkPreview(failure(error));
+  }
+}
+
+function newBookId() {
+  return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function commitBulk() {
+  if (!bulkPreview?.books.length || pending) return;
+  const books = bulkPreview.books.map(book => validateBook({ ...book, id: newBookId(), status: 'todo' }));
+  let result;
+  await mutate(async () => { result = await insertBooks(books); }, () =>
+    'Dodano: ' + result.added + (result.duplicates ? ' · pominięto duplikaty: ' + result.duplicates : '') + '.');
 }
 
 function applyAppearance() {
@@ -388,6 +553,7 @@ function render() {
   main.innerHTML = views[page]();
   if (page === 'biblioteka') renderLibraryList();
   if (page === 'szukaj') renderCatalogResults();
+  bulkPreview = null;
   if (details.open) renderDetails();
 }
 
@@ -407,6 +573,7 @@ function openEditor(book = {}, id) {
 
 async function openResult(book) {
   openEditor(book);
+  if (!book.source) return;
   const request = new AbortController();
   descriptionRequest = request;
   const timeout = setTimeout(() => request.abort(), 9000);
@@ -438,7 +605,7 @@ async function mutate(action, message, inEditor = false) {
     await refresh();
     if (inEditor && editor.open) editor.close();
     render();
-    notify(message);
+    notify(typeof message === 'function' ? message() : message);
   } catch (error) {
     if (inEditor) formError.textContent = failure(error);
     else {
@@ -454,8 +621,7 @@ async function mutate(action, message, inEditor = false) {
 bookForm.addEventListener('submit', event => {
   event.preventDefault();
   try {
-    const id = editingId || (crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
-      byte => byte.toString(16).padStart(2, '0')).join(''));
+    const id = editingId || newBookId();
     const book = validateBook({ ...Object.fromEntries(new FormData(bookForm)), id });
     mutate(() => saveBook(book), 'Zapisano książkę.', true);
   } catch (error) {
@@ -506,6 +672,9 @@ function exportLibrary(format) {
 main.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button || pending) return;
+  if (!state.catalogLoading && button.hasAttribute('data-next-page')) loadCatalogPage();
+  if (!state.catalogLoading && button.hasAttribute('data-retry-catalog')) loadCatalogPage(true);
+  if (button.hasAttribute('data-commit-bulk')) commitBulk();
   const { detail, layout, edit, add, series, result, total, export: format, import: importFile } = button.dataset;
   if (layout) {
     state.layout = layout;
@@ -546,6 +715,11 @@ main.addEventListener('click', event => {
 
 main.addEventListener('input', event => {
   const { id, value } = event.target;
+  if (event.target.closest('#bulk-form')) {
+    bulkRun++;
+    bulkPreview = null;
+    showBulkPreview();
+  }
   if (id === 'photo-dim' || id === 'photo-blur') {
     event.target.closest('label').querySelector('.range-value').textContent = value + (id === 'photo-dim' ? '%' : ' px');
   }
@@ -556,6 +730,9 @@ main.addEventListener('input', event => {
 
 main.addEventListener('change', async event => {
   const input = event.target;
+  if (input.name === 'mode' && input.form?.id === 'catalog-form') {
+    input.form.querySelector('.catalog-author').hidden = input.value !== 'title';
+  }
   if (input.id === 'sort-books') {
     state.sort = input.value;
     renderLibraryList();
@@ -582,6 +759,11 @@ main.addEventListener('change', async event => {
 });
 
 main.addEventListener('submit', async event => {
+  if (event.target.id === 'bulk-form') {
+    event.preventDefault();
+    if (!pending) await previewBulk(event.target);
+    return;
+  }
   if (event.target.id === 'appearance-form') {
     event.preventDefault();
     if (!pending) await submitAppearance(event.target);
@@ -589,27 +771,25 @@ main.addEventListener('submit', async event => {
   }
   if (event.target.id !== 'catalog-form') return;
   event.preventDefault();
-  const query = new FormData(event.target).get('query').trim();
+  const form = new FormData(event.target);
+  const query = form.get('query').trim();
   if (!query) return;
   catalogRequest?.abort();
-  const request = new AbortController();
-  catalogRequest = request;
   state.catalogQuery = query;
+  state.catalogMode = form.get('mode');
+  state.catalogAuthor = form.get('catalogAuthor').trim();
   state.results = [];
-  state.catalogMessage = 'Szukam w katalogu…';
-  renderCatalogResults();
-  const timeout = setTimeout(() => request.abort(), 12000);
+  state.streams = [];
+  state.diagnosticsOpen = false;
+  state.catalogLoading = false;
   try {
-    const results = await searchBooks(query, request.signal);
-    if (catalogRequest !== request) return;
-    state.results = results;
-    state.catalogMessage = results.length ? '' : 'Brak wyników. Zmień zapytanie lub dodaj książkę ręcznie.';
-  } catch {
-    if (catalogRequest !== request) return;
-    state.catalogMessage = 'Katalog jest niedostępny. Sprawdź połączenie lub dodaj książkę ręcznie.';
-  } finally {
-    clearTimeout(timeout);
-    if (catalogRequest === request) renderCatalogResults();
+    state.streams = catalogStreams(query, state.catalogMode, state.catalogAuthor).map(stream => ({
+      ...stream, books: [], records: 0, total: null, error: '',
+    }));
+    await loadCatalogPage();
+  } catch (error) {
+    state.catalogMessage = failure(error);
+    renderCatalogResults();
   }
 });
 
