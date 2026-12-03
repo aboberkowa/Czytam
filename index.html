@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F6F4F8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Czytam</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="shell top-inner">
+    <a class="brand" href="#biblioteka"><span class="brand-icon" data-icon="book"></span>Czytam</a>
+    <a class="settings" href="#ustawienia" data-icon="settings" aria-label="Ustawienia" title="Ustawienia"></a>
+  </div></header>
+  <main id="main" class="shell"></main>
+  <p id="notice" role="status" hidden></p>
+  <nav aria-label="Nawigacja główna"><div class="nav-inner">
+    <a href="#biblioteka"><span data-icon="book"></span>Biblioteka</a>
+    <a href="#szukaj"><span data-icon="search"></span>Szukaj</a>
+    <a href="#serie"><span data-icon="layers"></span>Serie</a>
+    <a href="#statystyki"><span data-icon="chart"></span>Statystyki</a>
+  </div></nav>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="book-form">
+      <div class="dialog-title"><h2 id="editor-title">Dodaj książkę</h2><button class="icon-button" type="button" data-close aria-label="Zamknij" data-icon="close"></button></div>
+      <label>Tytuł<input name="title" maxlength="500" required></label>
+      <label>Autor<input name="author" maxlength="500" required></label>
+      <div class="pair">
+        <label>Status<select name="status"><option value="todo">Do przeczytania</option><option value="reading">W trakcie</option><option value="read">Przeczytane</option></select></label>
+        <label>Rok wydania<input name="year" type="number" min="1" max="9999"></label>
+      </div>
+      <div class="pair">
+        <label>Seria<input name="series" maxlength="500"></label>
+        <label>Numer tomu<input name="volume" type="number" min="0" step="any"></label>
+      </div>
+      <label>Data przeczytania<input name="readDate" type="date" min="0001-01-01" max="9999-12-31"></label>
+      <label>Adres okładki (HTTPS)<input name="cover" type="url" placeholder="https://…" maxlength="2048"></label>
+      <label>Opis fabuły<textarea name="description" rows="3" maxlength="15000"></textarea></label>
+      <label>Moja notatka<textarea name="note" rows="3" maxlength="15000"></textarea></label>
+      <p class="form-error" id="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="danger" id="delete-book" hidden>Usuń książkę</button><button type="submit" class="primary">Zapisz książkę</button></div>
+    </form>
+  </dialog>
+  <noscript>Włącz JavaScript, aby korzystać z biblioteki.</noscript>
+</body>
+</html>
