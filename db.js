@@ -3,13 +3,21 @@ export const normalize = value => value.normalize('NFC').trim().replace(/\s+/g, 
 export const bookKey = book => JSON.stringify([normalize(book.title), normalize(book.author)]);
 
 const database = new Promise((resolve, reject) => {
-  const request = indexedDB.open('czytam', 1);
-  request.onupgradeneeded = () => {
-    const books = request.result.createObjectStore('books', { keyPath: 'id' });
-    books.createIndex('uniqueBook', 'key', { unique: true });
-    request.result.createObjectStore('series', { keyPath: 'key' });
+  const request = indexedDB.open('czytam', 2);
+  request.onupgradeneeded = event => {
+    const db = request.result;
+    if (event.oldVersion < 1) {
+      const books = db.createObjectStore('books', { keyPath: 'id' });
+      books.createIndex('uniqueBook', 'key', { unique: true });
+      db.createObjectStore('series', { keyPath: 'key' });
+    }
+    if (event.oldVersion < 2) db.createObjectStore('settings');
   };
-  request.onsuccess = () => resolve(request.result);
+  request.onsuccess = () => {
+    const db = request.result;
+    db.onversionchange = () => db.close();
+    resolve(db);
+  };
   request.onerror = () => reject(request.error);
   request.onblocked = () => reject(new Error('Zamknij inne karty aplikacji i odśwież stronę.'));
 });
@@ -36,6 +44,14 @@ export async function load() {
     (books, series) => [books.getAll(), series.getAll()]);
   return requests.map(request => request.result);
 }
+
+export async function loadAppearance() {
+  const request = await transact(['settings'], 'readonly', settings => settings.get('appearance'));
+  return request.result;
+}
+
+export const saveAppearance = appearance => transact(['settings'], 'readwrite',
+  settings => appearance ? settings.put(appearance, 'appearance') : settings.delete('appearance'));
 
 export const saveBook = book => transact(['books'], 'readwrite',
   books => books.put({ ...book, key: bookKey(book) }));

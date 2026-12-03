@@ -1,4 +1,4 @@
-# Czytam 0.1
+# Czytam 0.2
 
 Polskojęzyczna aplikacja PWA do prowadzenia osobistej biblioteki. Działa w przeglądarce bez konta i serwera aplikacji. Książki i dane serii są zapisywane lokalnie w IndexedDB.
 
@@ -20,6 +20,18 @@ Otwórz `http://localhost:3000/`. Lokalne uruchomienie przez HTTP na adresie `lo
 4. Otwórz opublikowany adres HTTPS. Aplikacja używa względnych ścieżek do własnych zasobów, więc działa także pod adresem ze ścieżką repozytorium.
 
 Po zmianie plików aplikacji przed kolejną publikacją zmień wartość `APP_CACHE` w `sw.js`. Aby nowa wersja przejęła obsługę, zamknij wszystkie karty i okna tej aplikacji, a następnie otwórz ją ponownie.
+
+## Aktualizacja z wersji 0.1
+
+Opublikuj pliki pod tym samym adresem GitHub Pages. Wersja 0.2 dodaje magazyn ustawień wyglądu do istniejącej bazy `czytam`. Dotychczasowe książki, ich identyfikatory i dane serii zostają zachowane. Eksport i import dalej używają formatu JSON w wersji 1.
+
+Po wdrożeniu zamknij wszystkie karty i okna PWA tego adresu, w tym aplikację uruchomioną z ekranu początkowego. Otwórz ją online, aby przeglądarka mogła pobrać nową wersję. Jeżeli nadal widzisz poprzedni interfejs, zamknij aplikację i otwórz ją ponownie po pobraniu aktualizacji.
+
+## Widoki i personalizacja
+
+W bibliotece kafelki w nagłówku filtrują książki według statusu. Obok wyszukiwarki można przełączać listę i siatkę okładek. Sortowanie obejmuje tytuł, autora, serię z numerem tomu oraz datę przeczytania. Dotknij tytułu lub okładki, aby otworzyć szczegóły i zmienić status, albo użyj menu karty do edycji.
+
+Wybierz **Ustawienia → Wygląd aplikacji**, aby wczytać zdjęcie z galerii, ustawić miejsce wyświetlania, wybrać przyciemnienie i rozmycie, a następnie zapisać ustawienia. Zdjęcie i parametry są zapisywane lokalnie w IndexedDB. Kopia JSON obejmuje bibliotekę i dane serii. **Przywróć domyślny wygląd** usuwa własne zdjęcie i ustawienia tła.
 
 ## Instalacja na iPhonie i tryb offline
 
